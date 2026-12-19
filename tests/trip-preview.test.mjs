@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { createTripPreview, formatTripPreview } = require('../trip-preview.js');
+const { createTripPreview, flagBlankRequiredFields, formatTripPreview } = require('../trip-preview.js');
 
 function createTarget() {
     const listeners = new Map();
@@ -132,4 +132,67 @@ test('cleanup removes form and button listeners', () => {
 
     assert.equal(form.listeners.size, 0);
     assert.equal(clearButton.listeners.size, 0);
+});
+
+function createField({ tagName = 'INPUT', type = 'text', required = true, value = '' } = {}) {
+    return {
+        tagName,
+        type,
+        required,
+        value,
+        validationMessage: '',
+        setCustomValidity(message) { this.validationMessage = message; },
+    };
+}
+
+test('required text fields holding only spaces are flagged as invalid', () => {
+    const name = createField({ value: '   ' });
+    const message = createField({ tagName: 'TEXTAREA', type: 'textarea', required: false, value: '  ' });
+    const email = createField({ type: 'email', value: '' });
+
+    flagBlankRequiredFields({ elements: [name, message, email] });
+
+    assert.equal(name.validationMessage, 'Please enter more than spaces.');
+    assert.equal(message.validationMessage, '');
+    assert.equal(email.validationMessage, '');
+});
+
+test('a real value clears an earlier blank-field flag', () => {
+    const name = createField({ value: '  ' });
+    flagBlankRequiredFields({ elements: [name] });
+
+    name.value = ' Amina ';
+    flagBlankRequiredFields({ elements: [name] });
+
+    assert.equal(name.validationMessage, '');
+});
+
+test('a spaces-only name blocks the preview, and typing lifts the flag', () => {
+    const name = createField({ value: '   ' });
+    const form = {
+        ...createTarget(),
+        elements: Object.assign([name], { namedItem: () => name }),
+        reportValidity() { return name.validationMessage === ''; },
+        reset() {},
+    };
+    const preview = { hidden: true, focus() {} };
+    createTripPreview({
+        form,
+        preview,
+        previewText: { textContent: '' },
+        statusText: { textContent: '' },
+        clearButton: createTarget(),
+        getValues: () => ({ name: name.value }),
+    });
+
+    form.dispatch('submit', { preventDefault() {} });
+    assert.equal(preview.hidden, true);
+    assert.equal(name.validationMessage, 'Please enter more than spaces.');
+
+    name.value = 'Amina';
+    form.dispatch('input', { target: name });
+    assert.equal(name.validationMessage, '');
+
+    form.dispatch('submit', { preventDefault() {} });
+    assert.equal(preview.hidden, false);
 });
