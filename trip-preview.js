@@ -14,6 +14,24 @@
         ['message', 'Trip interests'],
     ];
 
+    const blankMessage = 'Please enter more than spaces.';
+
+    function isTextEntry(element) {
+        if (!element || typeof element.setCustomValidity !== 'function') return false;
+        const tag = String(element.tagName || '').toUpperCase();
+        return tag === 'TEXTAREA' || (tag === 'INPUT' && String(element.type || 'text').toLowerCase() === 'text');
+    }
+
+    // A required text field holding only spaces passes the browser's own
+    // `required` check, so flag it before asking the form to validate.
+    function flagBlankRequiredFields(form) {
+        Array.from(form.elements || []).forEach((element) => {
+            if (!element.required || !isTextEntry(element)) return;
+            const isBlank = String(element.value ?? '').trim() === '';
+            element.setCustomValidity(isBlank ? blankMessage : '');
+        });
+    }
+
     function formatTripPreview(values) {
         return fields.flatMap(([key, label]) => {
             const value = String(values[key] ?? '').trim();
@@ -43,6 +61,7 @@
 
         function onSubmit(event) {
             event.preventDefault();
+            flagBlankRequiredFields(form);
             if (!form.reportValidity()) return;
 
             previewText.textContent = formatTripPreview(getValues());
@@ -59,19 +78,27 @@
             form.elements.namedItem('name')?.focus();
         }
 
+        function onInput(event) {
+            const field = event && event.target;
+            if (isTextEntry(field) && field.validationMessage === blankMessage) {
+                field.setCustomValidity('');
+            }
+            invalidate();
+        }
+
         form.addEventListener('submit', onSubmit);
-        form.addEventListener('input', invalidate);
+        form.addEventListener('input', onInput);
         clearButton.addEventListener('click', onClear);
 
         return {
             invalidate,
             destroy() {
                 form.removeEventListener('submit', onSubmit);
-                form.removeEventListener('input', invalidate);
+                form.removeEventListener('input', onInput);
                 clearButton.removeEventListener('click', onClear);
             },
         };
     }
 
-    return { createTripPreview, formatTripPreview };
+    return { createTripPreview, flagBlankRequiredFields, formatTripPreview };
 }));
